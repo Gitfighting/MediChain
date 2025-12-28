@@ -1,0 +1,113 @@
+# ============================================
+# 智医链・SmartMedChain Backend Dependencies
+# ============================================
+# 项目版本: v0.1.0
+# Python版本要求: >=3.9, <3.13
+# 更新日期: 2025-12-28
+# ============================================
+
+# -------------------- 核心框架 --------------------
+# Web框架
+fastapi>=0.109.0,<0.120.0              # 现代异步Web框架，用于RESTful API
+uvicorn[standard]>=0.27.0,<0.31.0      # ASGI服务器，支持WebSocket和流式响应
+pydantic>=2.5.0,<3.0.0                 # 数据验证与序列化
+pydantic-settings>=2.1.0,<3.0.0        # 环境变量配置管理
+python-multipart>=0.0.6                # 文件上传支持
+
+# -------------------- LangChain 生态 --------------------
+# RAG核心框架
+langchain>=0.1.0,<0.3.0                # LangChain 核心库
+langchain-core>=0.1.0,<0.3.0           # LangChain 核心抽象
+langchain-community>=0.0.20,<0.3.0     # 社区贡献的集成（文档加载器等）
+langchain-text-splitters>=0.0.1        # 文本分割器（新版独立包）
+
+# LLM 集成
+langchain-zhipuai>=0.1.0               # 智谱AI GLM-4模型集成（问答生成）
+
+# 向量数据库集成
+langchain-chroma>=0.1.0                # ChromaDB 集成（可选，保留兼容性）
+
+# -------------------- 向量检索引擎 --------------------
+# 向量数据库（主力）
+faiss-cpu>=1.7.4,<1.9.0                # Facebook AI 向量检索库（CPU版）
+# faiss-gpu>=1.7.4                     # GPU版（需要CUDA，取消注释以使用）
+
+# 向量数据库（备选）
+chromadb>=0.4.0,<0.6.0                 # ChromaDB 持久化向量库（备用方案）
+
+# -------------------- 嵌入模型 --------------------
+# 本地嵌入模型（主力）
+sentence-transformers>=2.2.2,<3.0.0    # 句子嵌入框架
+FlagEmbedding>=1.2.0,<2.0.0            # BAAI BGE-M3 嵌入模型（1024维）
+torch>=2.0.0,<2.5.0                    # PyTorch深度学习框架
+transformers>=4.30.0                   # HuggingFace Transformers
+
+# API嵌入模型（备选）
+zhipuai>=2.0.0,<3.0.0                  # 智谱AI SDK（embedding-3，2048维）
+
+# -------------------- 文档处理 --------------------
+# 文档加载与解析
+pypdf>=3.17.0                          # PDF文档解析
+unstructured>=0.10.0                   # 多格式文档解析（Markdown/HTML等）
+python-magic-bin>=0.4.14; platform_system == "Windows"  # Windows文件类型检测
+
+# -------------------- 数据库 --------------------
+# 关系型数据库 ORM
+sqlalchemy>=2.0.0,<3.0.0               # SQL工具包与ORM
+alembic>=1.13.0                        # 数据库迁移工具
+
+# -------------------- 认证与安全 --------------------
+# 密码加密
+passlib[bcrypt]>=1.7.4                 # 密码哈希库（bcrypt算法）
+
+# JWT Token
+python-jose[cryptography]>=3.3.0       # JWT编码/解码（支持RSA/ECDSA）
+
+# -------------------- 工具库 --------------------
+# 环境变量
+python-dotenv>=1.0.0                   # .env文件加载
+
+# 数值计算
+numpy>=1.24.0,<2.0.0                   # 数值计算（向量操作依赖）
+
+# HTTP请求（用于外部API调用）
+httpx>=0.26.0                          # 异步HTTP客户端（LangChain依赖）
+requests>=2.31.0                       # 同步HTTP客户端（测试脚本使用）
+
+# -------------------- 开发与测试 --------------------
+# 测试框架
+pytest>=7.4.0                          # 单元测试框架
+pytest-asyncio>=0.21.0                 # 异步测试支持
+httpx>=0.26.0                          # 用于 TestClient
+
+# 代码质量
+black>=23.0.0                          # 代码格式化
+flake8>=6.0.0                          # 代码检查
+mypy>=1.7.0                            # 类型检查
+
+# ============================================
+# 安装说明
+# ============================================
+# 1. 基础安装（不含GPU加速）:
+#    pip install -r requirements.txt
+#
+# 2. GPU加速安装（需要CUDA 11.8+）:
+#    pip install faiss-gpu torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+#
+# 3. 首次运行自动下载模型（约2GB）:
+#    - BGE-M3: ~/.cache/huggingface/hub/models--BAAI--bge-m3
+#    - 可设置镜像: export HF_ENDPOINT=https://hf-mirror.com
+#
+# 4. 内存需求:
+#    - 最小: 4GB RAM（仅API服务）
+#    - 推荐: 8GB+ RAM（本地嵌入模型）
+#    - GPU: 6GB+ VRAM（GPU加速）
+#
+# ============================================
+# 注意事项
+# ============================================
+# - torch 版本需与 sentence-transformers 兼容
+# - Windows 需要 python-magic-bin，Linux/Mac 需要 python-magic
+# - langchain 版本需保持核心包（core/community）一致
+# - ChromaDB 与 Faiss 二选一，当前主力为 Faiss
+# ============================================

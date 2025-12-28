@@ -1,0 +1,55 @@
+# --- General ---
+.DS_Store
+Thumbs.db
+*.log
+logs/
+*.tmp
+*.swp
+
+# Editors/IDE
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+.env
+*.env
+.pytest_cache/
+coverage/
+
+# Databases & caches
+*.db
+*.sqlite3
+users.db
+SmartMedChain/backend/users.db
+SmartMedChain/backend/test_users.db
+
+# Node/Vite/Vue
+node_modules/
+SmartMedChain/frontend/node_modules/
+dist/
+build/
+*.local
+
+# Frontend env files
+SmartMedChain/frontend/.env*
+
+# Vector stores & large data (not versioned)
+faiss_db/
+chroma_db/
+SmartMedChain/backend/faiss_db/
+SmartMedChain/backend/chroma_db/
+SmartMedChain/backend/chroma_db_embedding-3/
+SmartMedChain/backend/documents/
+chimed_dataset/
+
+# Bytecode & caches in backend
+SmartMedChain/backend/__pycache__/
+
+# OS junk
+~$*
