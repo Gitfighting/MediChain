@@ -109,5 +109,5 @@ mypy>=1.7.0                            # 类型检查
 # - torch 版本需与 sentence-transformers 兼容
 # - Windows 需要 python-magic-bin，Linux/Mac 需要 python-magic
 # - langchain 版本需保持核心包（core/community）一致
-# - ChromaDB 与 Faiss 二选一，当前主力为 Faiss
+# - Faiss ，当前主力为 Faiss
 # ============================================

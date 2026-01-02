@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
+import { useRouter } from 'vue-router';
 import * as echarts from 'echarts';
 import {
   LayoutDashboard, FileText, Pill, Users, FileBarChart, Star,
   Share2, MoreVertical, Activity, Music, ShoppingCart, Bell,
-  Settings, Mic, Video, Phone
+  Settings, Mic, Video, Phone, Home
 } from 'lucide-vue-next';
+
+const router = useRouter();
+
+const goHome = () => {
+  router.push('/');
+};
 
 // --- Types ---
 interface MenuItem {
@@ -38,10 +45,10 @@ let charts: echarts.ECharts[] = [];
 
 // --- Data & Config ---
 const menuItems: MenuItem[] = [
-  { name: 'Dashboard', icon: LayoutDashboard, active: true },
-  { name: 'Care Plan', icon: FileText, active: false },
-  { name: 'Pharmacy', icon: Pill, active: false },
-  { name: 'Community', icon: Users, active: false },
+  { name: '仪表盘', icon: LayoutDashboard, active: true },
+  { name: '护理计划', icon: FileText, active: false },
+  { name: '药房', icon: Pill, active: false },
+  { name: '社区', icon: Users, active: false },
 ];
 
 const contacts: Contact[] = [
@@ -286,9 +293,18 @@ onUnmounted(() => {
           <span class="text-xl font-semibold tracking-wide">SerenIQ</span>
         </div>
 
+        <!-- 返回主页按钮 -->
+        <button
+          @click="goHome"
+          class="mb-6 flex items-center gap-3 px-4 py-3 rounded-2xl transition-all duration-300 group bg-gradient-to-r from-cyan-500/10 to-blue-500/10 hover:from-cyan-500/20 hover:to-blue-500/20 border border-cyan-500/30 hover:border-cyan-400/50 text-cyan-400 hover:text-cyan-300 shadow-lg hover:shadow-cyan-500/20"
+        >
+          <Home class="w-5 h-5 transition-transform group-hover:scale-110" />
+          <span class="text-sm font-medium">返回主页</span>
+        </button>
+
         <nav class="flex-1 space-y-8 overflow-y-auto no-scrollbar">
           <div>
-            <h3 class="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-4 px-2">Main Menu</h3>
+            <h3 class="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-4 px-2">主菜单</h3>
             <ul class="space-y-2">
               <li v-for="item in menuItems" :key="item.name">
                 <a href="#" :class="['flex items-center gap-3 px-4 py-3 rounded-2xl transition-all duration-300 group', item.active ? 'bg-blue-600 shadow-lg shadow-blue-900/50 text-white' : 'text-gray-400 hover:bg-white/5 hover:text-white']">
@@ -302,14 +318,14 @@ onUnmounted(() => {
           <div class="bg-blue-600/10 border border-blue-500/20 rounded-2xl p-4 flex items-center justify-between cursor-pointer hover:bg-blue-600/20 transition">
              <div class="flex items-center gap-2 text-blue-400">
                <Users class="w-4 h-4" />
-               <span class="text-xs font-medium">Invite member</span>
+               <span class="text-xs font-medium">邀请成员</span>
              </div>
              <span class="bg-blue-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full">2</span>
           </div>
         </nav>
 
         <div class="mt-6">
-           <h3 class="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-3 px-2">Emergency</h3>
+           <h3 class="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-3 px-2">紧急联系</h3>
            <div class="space-y-2">
              <div v-for="(c, i) in contacts" :key="i" class="flex items-center justify-between p-2 rounded-xl hover:bg-white/5 transition border border-transparent hover:border-white/5">
                 <div class="flex items-center gap-3">
@@ -330,7 +346,7 @@ onUnmounted(() => {
       <main class="flex-1 flex flex-col relative overflow-hidden bg-gradient-to-b from-white/5 to-transparent">
         <header class="flex items-center justify-between px-8 py-6 border-b border-white/5">
            <div>
-             <h1 class="text-2xl font-light text-white">Hello, <span class="font-normal">William</span></h1>
+             <h1 class="text-2xl font-light text-white">你好，<span class="font-normal">William</span></h1>
            </div>
            <div class="flex items-center gap-4">
              <div class="text-xs text-gray-400 bg-black/20 border border-white/5 px-4 py-2 rounded-full flex items-center gap-2">
@@ -348,8 +364,8 @@ onUnmounted(() => {
 
              <div class="flex justify-between items-start mb-2">
                <div>
-                 <h2 class="text-lg font-medium">Relaxation</h2>
-                 <p class="text-xs text-gray-500 mt-1">Your average relaxation percentage</p>
+                 <h2 class="text-lg font-medium">放松度</h2>
+                 <p class="text-xs text-gray-500 mt-1">您的平均放松百分比</p>
                </div>
                <div class="flex gap-2">
                   <button class="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition"><Share2 class="w-4 h-4 text-gray-400" /></button>
@@ -368,33 +384,33 @@ onUnmounted(() => {
 
                 <div class="bg-white/5 rounded-2xl p-4 border border-white/5 flex flex-col">
                    <div class="flex items-center gap-2 mb-2 text-xs text-gray-300">
-                      <span class="w-2 h-2 rounded-full bg-blue-500"></span> Relaxation vs Mood
+                      <span class="w-2 h-2 rounded-full bg-blue-500"></span> 放松度 vs 心情
                    </div>
                    <div ref="lineChartRef" class="flex-1 w-full min-h-[100px]"></div>
                 </div>
 
                 <div class="bg-white/5 rounded-2xl p-4 border border-white/5 flex flex-col relative">
-                   <div class="text-xs font-medium text-gray-300 mb-1">Distribution</div>
+                   <div class="text-xs font-medium text-gray-300 mb-1">分布图</div>
                    <div ref="radarChartRef" class="flex-1 w-full min-h-[120px]"></div>
                 </div>
 
                 <div class="bg-white/5 rounded-2xl p-4 border border-white/5 flex flex-col">
                    <div class="flex items-center gap-2 mb-2 text-xs text-gray-300">
-                      <Activity class="w-3 h-3" /> Best Time
+                      <Activity class="w-3 h-3" /> 最佳时段
                    </div>
                    <div class="flex items-center gap-2 h-full">
                       <div ref="pieChartRef" class="w-24 h-24 flex-shrink-0"></div>
                       <div class="flex flex-col gap-1.5 text-[10px] text-gray-400">
-                         <div class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> Morn 29m</div>
-                         <div class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Aft 58m</div>
-                         <div class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-pink-500"></span> Eve 42m</div>
+                         <div class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> 早晨 29分</div>
+                         <div class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> 下午 58分</div>
+                         <div class="flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-pink-500"></span> 晚上 42分</div>
                       </div>
                    </div>
                 </div>
 
                 <div class="bg-white/5 rounded-2xl p-4 border border-white/5 flex flex-col justify-between">
                    <div class="flex items-center gap-2 mb-2 text-xs text-gray-300">
-                      <Music class="w-3 h-3" /> Audio Therapy
+                      <Music class="w-3 h-3" /> 音频疗法
                    </div>
                    <div class="space-y-3 mt-2">
                       <div v-for="audio in audioTherapy" :key="audio.name">
@@ -418,7 +434,7 @@ onUnmounted(() => {
          <div class="p-6 flex items-center justify-between">
             <div class="flex items-center gap-2 px-3 py-1 bg-blue-500/10 border border-blue-500/20 rounded-lg">
                <span class="w-1.5 h-1.5 bg-blue-400 rounded-full animate-pulse"></span>
-               <span class="text-xs text-blue-300 font-medium">Checked in 12h</span>
+               <span class="text-xs text-blue-300 font-medium">已登录 12小时</span>
             </div>
             <div class="flex gap-4 text-gray-400">
                <ShoppingCart class="w-5 h-5 cursor-pointer hover:text-white" />
@@ -436,8 +452,8 @@ onUnmounted(() => {
             </div>
 
             <div class="text-center mb-6 relative z-10">
-               <h2 class="text-2xl font-light text-white">Meet Gia</h2>
-               <p class="text-xs text-gray-400">Your Supportive AI Companion</p>
+               <h2 class="text-2xl font-light text-white">认识 Gia</h2>
+               <p class="text-xs text-gray-400">您的 AI 陪伴助手</p>
             </div>
 
             <div class="relative w-full h-64 mt-auto">
@@ -452,17 +468,17 @@ onUnmounted(() => {
             </div>
 
             <div class="w-full mb-6 z-20">
-              <p class="text-[10px] text-gray-500 mb-2 uppercase tracking-wider">Suggestions</p>
+              <p class="text-[10px] text-gray-500 mb-2 uppercase tracking-wider">建议</p>
               <div class="flex flex-wrap gap-2">
-                 <button class="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl text-[10px] transition text-gray-300">Request a team meeting</button>
-                 <button class="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl text-[10px] transition text-gray-300">Find groups</button>
-                 <button class="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl text-[10px] transition text-gray-300">Emergency</button>
+                 <button class="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl text-[10px] transition text-gray-300">申请团队会议</button>
+                 <button class="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl text-[10px] transition text-gray-300">查找群组</button>
+                 <button class="px-3 py-1.5 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl text-[10px] transition text-gray-300">紧急求助</button>
               </div>
             </div>
 
             <div class="w-full bg-black/40 backdrop-blur-md rounded-full p-1.5 flex items-center gap-2 border border-white/10 mb-6">
                <button class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition"><Settings class="w-4 h-4" /></button>
-               <input type="text" placeholder="Ask Gia..." class="flex-1 bg-transparent border-none outline-none text-xs text-white placeholder-gray-500 min-w-0" />
+               <input type="text" placeholder="向 Gia 提问..." class="flex-1 bg-transparent border-none outline-none text-xs text-white placeholder-gray-500 min-w-0" />
                <div class="flex items-center gap-1 pr-1">
                   <button class="p-2 text-gray-400 hover:text-white"><Mic class="w-4 h-4" /></button>
                   <button class="p-2 text-gray-400 hover:text-white"><Video class="w-4 h-4" /></button>

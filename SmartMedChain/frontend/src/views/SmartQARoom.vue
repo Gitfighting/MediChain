@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, nextTick, onActivated } from 'vue'
+import { ref, onMounted, nextTick, onActivated, watch } from 'vue'
+import * as echarts from 'echarts'
 import { useRouter } from 'vue-router'
 import {
   Send,
@@ -65,13 +66,21 @@ const messages = ref<Message[]>([
   {
     id: 1,
     role: 'ai',
-    content: '您好，我是您的智医链全息健康助手。基于您的最新生物数据，您的生物学年龄显示为 47 岁。请问您今天想了解哪方面的健康信息？',
+    content: '您好，我是您的智医链全息健康助手。请问您今天想了解哪方面的健康信息？',
     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   }
 ])
 
 // 3. 右侧：RAG 检索到的文档片段
 const retrievedDocs = ref<any[]>([])
+const embeddingVis = ref<any>(null)
+const activeVisTab = ref<'docs' | 'embedding'>('docs')
+
+// ECharts refs
+const pcaChartRef = ref<HTMLElement | null>(null)
+const histChartRef = ref<HTMLElement | null>(null)
+let pcaChart: any = null
+let histChart: any = null
 
 const userInput = ref('')
 const chatContainer = ref<HTMLElement | null>(null)
@@ -164,22 +173,29 @@ const sendMessage = async () => {
            const jsonStr = buffer.substring(evidenceStart, answerStartIndex).trim()
 
            try {
-             const evidenceData = JSON.parse(jsonStr)
-             // 更新检索文档
-             retrievedDocs.value = evidenceData.map((item: any, index: number) => ({
-               id: index + 1,
-               title: item.source, // 暂时用文件名作标题
-               source: item.source,
-               similarity: item.score / 100, // 后端返回 0-100，转为 0-1
-               content: item.content,
-               expanded: index === 0 // 默认展开第一个
-             }))
+            const evidenceData = JSON.parse(jsonStr)
+            // 支持旧格式（数组）和新格式 ({ evidence: [...], visualization: {...} })
+            let evidenceArray = Array.isArray(evidenceData) ? evidenceData : (evidenceData.evidence || [])
+            const visPayload = !Array.isArray(evidenceData) ? evidenceData.visualization : null
 
-             // 更新 AI 消息的 sources 引用
-             const aiMsg = messages.value.find(m => m.id === aiMsgId)
-             if (aiMsg) {
-                aiMsg.sources = retrievedDocs.value.map(d => d.id)
-             }
+            // 更新检索文档
+            retrievedDocs.value = evidenceArray.map((item: any, index: number) => ({
+              id: index + 1,
+              title: item.source, // 暂时用文件名作标题
+              source: item.source,
+              similarity: item.score / 100, // 后端返回 0-100，转为 0-1
+              content: item.content,
+              expanded: index === 0 // 默认展开第一个
+            }))
+
+            // 存储嵌入可视化数据
+            embeddingVis.value = visPayload
+
+            // 更新 AI 消息的 sources 引用
+            const aiMsg = messages.value.find(m => m.id === aiMsgId)
+            if (aiMsg) {
+               aiMsg.sources = retrievedDocs.value.map(d => d.id)
+            }
            } catch (e) {
              console.error('Failed to parse evidence JSON:', e)
            }
@@ -231,6 +247,84 @@ const sendMessage = async () => {
     isLoading.value = false
   }
 }
+
+// 渲染 PCA 散点图
+const renderPcaChart = () => {
+  if (!embeddingVis.value || !pcaChartRef.value) return
+  const vis = embeddingVis.value
+  try {
+    if (!pcaChart) pcaChart = echarts.init(pcaChartRef.value)
+
+    // 强制将坐标转换为数字数组
+    const docs = (vis.doc_coords_2d || []).map((c: any, i: number) => {
+      const x = parseFloat(String(c?.[0] ?? 0)) || 0
+      const y = parseFloat(String(c?.[1] ?? 0)) || 0
+      return { value: [x, y], name: vis.doc_metadatas?.[i]?.source || `doc_${i}` }
+    })
+    const qp = vis.query_coord_2d || [0, 0]
+    const queryPoint = [parseFloat(String(qp[0] ?? 0)) || 0, parseFloat(String(qp[1] ?? 0)) || 0]
+
+    const option = {
+      tooltip: { trigger: 'item' },
+      xAxis: { type: 'value', show: false },
+      yAxis: { type: 'value', show: false },
+      series: [
+        {
+          name: 'docs',
+          type: 'scatter',
+          data: docs.map((d: { value: [number, number]; name?: string }) => d.value),
+          symbolSize: 8,
+          itemStyle: { color: '#60a5fa' }
+        },
+        {
+          name: 'query',
+          type: 'scatter',
+          data: [queryPoint],
+          symbolSize: 14,
+          itemStyle: { color: '#34d399' }
+        }
+      ]
+    }
+    pcaChart.setOption(option)
+  } catch (e) {
+    console.error('PCA chart render error', e)
+  }
+}
+
+// 渲染相似度直方图
+const renderHistChart = () => {
+  if (!embeddingVis.value || !histChartRef.value) return
+  const vis = embeddingVis.value
+  try {
+    if (!histChart) histChart = echarts.init(histChartRef.value)
+    const bins = (vis.similarity_hist?.bin_edges || []).map((b: any) => parseFloat(String(b)))
+    const counts = (vis.similarity_hist?.hist || []).map((c: any) => Number(c) || 0)
+    const labels = []
+    for (let i = 0; i < counts.length; i++) {
+      const lo = bins[i] ?? 0
+      const hi = bins[i+1] ?? 0
+      labels.push(((lo+hi)/2).toFixed(2))
+    }
+    const option = {
+      xAxis: { type: 'category', data: labels, name: 'Similarity' },
+      yAxis: { type: 'value', name: 'Count' },
+      series: [{ type: 'bar', data: counts, itemStyle: { color: '#7c3aed' } }]
+    }
+    histChart.setOption(option)
+  } catch (e) {
+    console.error('Hist chart render error', e)
+  }
+}
+
+// 监听 embeddingVis 变化，渲染图表
+watch(embeddingVis, (nv) => {
+  if (!nv) return
+  // 延迟以确保 DOM 已就绪
+  nextTick(() => {
+    renderPcaChart()
+    renderHistChart()
+  })
+})
 
 const onLoginSuccess = () => {
   // Automatically send the message that was drafted
@@ -510,8 +604,8 @@ const getSimilarityTextColor = (score: number) => {
       </main>
 
       <!-- 3. 右侧栏：RAG 文档上下文 (RAG Context) -->
-      <aside class="w-80 border-l flex flex-col backdrop-blur-md hidden xl:flex transition-colors duration-300"
-             :class="isDarkMode ? 'bg-[#0f1623]/80 border-white/5' : 'bg-white/80 border-slate-200'">
+            <aside class="w-80 border-l flex flex-col backdrop-blur-md hidden xl:flex transition-colors duration-300 overflow-x-hidden"
+              :class="isDarkMode ? 'bg-[#0f1623]/80 border-white/5' : 'bg-white/80 border-slate-200'">
         <div class="p-4 border-b flex items-center justify-between" :class="isDarkMode ? 'border-white/5' : 'border-slate-200'">
           <div class="flex items-center gap-2">
             <FileText class="w-4 h-4" :class="isDarkMode ? 'text-cyan-400' : 'text-blue-600'" />
@@ -523,64 +617,88 @@ const getSimilarityTextColor = (score: number) => {
           </span>
         </div>
 
-        <div class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4">
+        <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
+          <!-- Tabs -->
+          <div class="flex items-center gap-2 mb-3">
+                <button @click="activeVisTab = 'docs'" class="px-3 py-1 rounded-full text-xs font-medium"
+                  :class="activeVisTab === 'docs' ? (isDarkMode ? 'bg-[#172033] text-slate-200' : 'bg-blue-50 text-blue-600') : (isDarkMode ? 'text-slate-400 hover:bg-[#0f1720]' : 'text-slate-500 hover:bg-slate-100')">
+              检索上下文
+            </button>
+                <button @click="activeVisTab = 'embedding'" class="px-3 py-1 rounded-full text-xs font-medium"
+                  :class="activeVisTab === 'embedding' ? (isDarkMode ? 'bg-[#172033] text-slate-200' : 'bg-blue-50 text-blue-600') : (isDarkMode ? 'text-slate-400 hover:bg-[#0f1720]' : 'text-slate-500 hover:bg-slate-100')">
+              嵌入空间分析
+            </button>
+          </div>
 
-          <div v-for="doc in retrievedDocs" :key="doc.id" class="group relative">
-            <!-- 连接线 -->
-            <div class="absolute top-4 -left-4 w-4 h-[1px]" :class="getSimilarityTextColor(doc.similarity).replace('text-', 'bg-') + '/20'"></div>
-            <div class="absolute top-4 -left-[19px] w-1.5 h-1.5 rounded-full" :class="getSimilarityTextColor(doc.similarity).replace('text-', 'bg-')"></div>
+          <!-- Docs Tab -->
+          <div v-if="activeVisTab === 'docs'" class="space-y-4">
 
-            <div
-              class="border rounded-xl overflow-hidden transition-all duration-300"
-              :class="isDarkMode
-                ? 'bg-[#1e293b]/50 border-slate-700/50 hover:border-slate-600 hover:bg-[#1e293b]'
-                : 'bg-white border-slate-200 hover:border-blue-300 hover:shadow-md'"
-            >
-              <!-- Card Header -->
+            <!-- 原有检索文档卡片列表可保留或合并 -->
+            <div v-for="doc in retrievedDocs" :key="doc.id" class="group relative">
+              <!-- 连接线 -->
+              <div class="absolute top-4 -left-4 w-4 h-[1px]" :class="getSimilarityTextColor(doc.similarity).replace('text-', 'bg-') + '/20'"></div>
+              <div class="absolute top-4 -left-[19px] w-1.5 h-1.5 rounded-full" :class="getSimilarityTextColor(doc.similarity).replace('text-', 'bg-')"></div>
+
               <div
-                @click="toggleDocExpand(doc)"
-                class="p-3 cursor-pointer flex flex-col gap-2"
+                class="border rounded-xl overflow-hidden transition-all duration-300"
+                :class="isDarkMode
+                  ? 'bg-[#1e293b]/50 border-slate-700/50 hover:border-slate-600 hover:bg-[#1e293b]'
+                  : 'bg-white border-slate-200 hover:border-blue-300 hover:shadow-md'"
               >
-                <div class="flex items-start justify-between gap-2">
-                  <h5 class="text-xs font-bold leading-tight transition-colors line-clamp-2"
-                      :class="isDarkMode ? 'text-slate-300 group-hover:text-cyan-400' : 'text-slate-700 group-hover:text-blue-600'">
-                    {{ doc.title }}
-                  </h5>
-                  <ChevronRight
-                    class="w-3.5 h-3.5 transition-transform duration-300 flex-shrink-0"
-                    :class="[doc.expanded ? 'rotate-90' : '', isDarkMode ? 'text-slate-500' : 'text-slate-400']"
-                  />
-                </div>
+                <!-- Card Header -->
+                <div
+                  @click="toggleDocExpand(doc)"
+                  class="p-3 cursor-pointer flex flex-col gap-2"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <h5 class="text-xs font-bold leading-tight transition-colors line-clamp-2"
+                        :class="isDarkMode ? 'text-slate-300 group-hover:text-cyan-400' : 'text-slate-700 group-hover:text-blue-600'">
+                      {{ doc.title }}
+                    </h5>
+                    <ChevronRight
+                      class="w-3.5 h-3.5 transition-transform duration-300 flex-shrink-0"
+                      :class="[doc.expanded ? 'rotate-90' : '', isDarkMode ? 'text-slate-500' : 'text-slate-400']"
+                    />
+                  </div>
 
-                <div class="flex items-center justify-between mt-1">
-                  <span class="text-[10px] truncate max-w-[120px]" :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'">{{ doc.source }}</span>
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-[10px] font-mono font-bold" :class="getSimilarityTextColor(doc.similarity)">
-                      {{ Math.round(doc.similarity * 100) }}% Match
-                    </span>
-                    <div class="w-12 h-1 rounded-full overflow-hidden" :class="isDarkMode ? 'bg-slate-700' : 'bg-slate-200'">
-                      <div class="h-full rounded-full" :class="getSimilarityColor(doc.similarity)" :style="{ width: `${doc.similarity * 100}%` }"></div>
+                  <div class="flex items-center justify-between mt-1">
+                    <span class="text-[10px] truncate max-w-[120px]" :class="isDarkMode ? 'text-slate-500' : 'text-slate-400'">{{ doc.source }}</span>
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-[10px] font-mono font-bold" :class="getSimilarityTextColor(doc.similarity)">
+                        {{ Math.round(doc.similarity * 100) }}% Match
+                      </span>
+                      <div class="w-12 h-1 rounded-full overflow-hidden" :class="isDarkMode ? 'bg-slate-700' : 'bg-slate-200'">
+                        <div class="h-full rounded-full" :class="getSimilarityColor(doc.similarity)" :style="{ width: `${doc.similarity * 100}%` }"></div>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              <!-- Card Body (Snippet) -->
-              <div v-if="doc.expanded" class="px-3 pb-3 pt-0 border-t mt-1 animate-in fade-in slide-in-from-top-1 duration-200"
-                   :class="isDarkMode ? 'border-white/5' : 'border-slate-100'">
-                <div class="text-[11px] leading-relaxed font-mono p-2 rounded mt-2 border"
-                     :class="isDarkMode ? 'bg-[#0b101b]/50 text-slate-400 border-white/5' : 'bg-slate-50 text-slate-600 border-slate-100'">
-                  {{ doc.content }}
-                </div>
-                <div class="flex justify-end mt-2">
-                  <button class="text-[10px] flex items-center gap-1 hover:underline"
-                          :class="isDarkMode ? 'text-blue-400 hover:text-blue-300' : 'text-blue-600 hover:text-blue-700'">
-                    View Full Document
-                    <ArrowUpRight class="w-2.5 h-2.5" />
-                  </button>
+                <!-- Card Body (Snippet) -->
+                <div v-if="doc.expanded" class="px-3 pb-3 pt-0 border-t mt-1 animate-in fade-in slide-in-from-top-1 duration-200"
+                     :class="isDarkMode ? 'border-white/5' : 'border-slate-100'">
+                  <div class="text-[11px] leading-relaxed font-mono p-2 rounded mt-2 border"
+                       :class="isDarkMode ? 'bg-[#0b101b]/50 text-slate-400 border-white/5' : 'bg-slate-50 text-slate-600 border-slate-100'">
+                    {{ doc.content }}
+                  </div>
+                  <div class="flex justify-end mt-2">
+                    <button class="text-[10px] flex items-center gap-1 hover:underline"
+                            :class="isDarkMode ? 'text-blue-400 hover:text-blue-300' : 'text-blue-600 hover:text-blue-700'">
+                      View Full Document
+                      <ArrowUpRight class="w-2.5 h-2.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- Embedding Visualization Tab -->
+          <div v-else class="space-y-3">
+            <div class="text-xs text-slate-400 mb-2">嵌入空间投影 (PCA) 与相似度分布</div>
+            <div class="w-full h-40 mb-3 border rounded-lg overflow-hidden" ref="pcaChartRef"></div>
+            <div class="w-full h-28 border rounded-lg overflow-hidden" ref="histChartRef"></div>
+            <div class="text-[11px] text-slate-500 mt-2">点色显示文档，绿色点为当前问题位置。</div>
           </div>
 
         </div>

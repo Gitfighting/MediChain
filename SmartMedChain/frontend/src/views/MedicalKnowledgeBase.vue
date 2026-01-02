@@ -217,7 +217,7 @@ const deleteFile = (file: DocFile) => {
 }
 
 // 确认删除逻辑
-const confirmDelete = async () => {
+  const confirmDelete = async () => {
   if (!fileToDelete.value) return
 
   const file = fileToDelete.value
@@ -232,15 +232,26 @@ const confirmDelete = async () => {
     timestamp: new Date().toISOString()
   })
 
-  try {
-    const res = await fetch(`${API_BASE}/documents/${file.name}`, {
-      method: 'DELETE',
-      headers: {
-        'Authorization': `Bearer ${authStore.token}`
+    try {
+      // If the file is still a local uploading/pending item, just remove it locally without calling backend
+      if (file.status === 'uploading' || file.status === 'pending') {
+        documentsStore.removeFile(file.id)
+        showNotification('success', `本地文件 "${file.name}" 已移除`)
+        showDeleteModal.value = false
+        fileToDelete.value = null
+        return
       }
-    })
 
-    if (res.ok) {
+      // For server-side files, use `file.id` which is mapped to backend `source`
+      const source = encodeURIComponent(file.id)
+      const res = await fetch(`${API_BASE}/documents/${source}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${authStore.token}`
+        }
+      })
+
+      if (res.ok) {
       const result = await res.json()
 
       // 1. 立即更新本地状态
@@ -265,7 +276,7 @@ const confirmDelete = async () => {
           fetchDocuments()
         }, 3000)
       }
-    } else {
+      } else {
       const errorData = await res.json().catch(() => ({ detail: '未知错误' }))
       throw new Error(errorData.detail || 'Server returned ' + res.status)
     }
@@ -278,20 +289,23 @@ const confirmDelete = async () => {
 }
 
 // 查看向量切片
-const viewVectors = async (file: DocFile) => {
-  currentFile.value = file
-  showChunksModal.value = true
-  selectedFileChunks.value = []
+  const viewVectors = async (file: DocFile) => {
+    currentFile.value = file
+    showChunksModal.value = true
+    selectedFileChunks.value = []
 
-  try {
-    const res = await fetch(`${API_BASE}/documents/${file.name}/chunks`)
-    if (res.ok) {
-      selectedFileChunks.value = await res.json()
+    try {
+      // Use file.id (backend `source`) for chunk retrieval; local files won't have server chunks
+      if (file.status === 'uploading' || file.status === 'pending') return
+      const source = encodeURIComponent(file.id)
+      const res = await fetch(`${API_BASE}/documents/${source}/chunks`)
+      if (res.ok) {
+        selectedFileChunks.value = await res.json()
+      }
+    } catch (e) {
+      console.error(e)
     }
-  } catch (e) {
-    console.error(e)
   }
-}
 
 // --- 4. ECharts 向量可视化 ---
 const initVectorChart = () => {

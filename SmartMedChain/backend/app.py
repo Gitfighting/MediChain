@@ -13,10 +13,11 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 import os
 import uuid
+import datetime
 from langchain_community.document_loaders import TextLoader, PyPDFLoader, UnstructuredMarkdownLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from rag_engine import search_with_evidence, check_and_init_db, add_documents
+from rag_engine import search_with_evidence, check_and_init_db, add_documents, reset_vector_store
 import models, database, auth
 from routers import auth as auth_router, chat_history
 
@@ -71,22 +72,15 @@ class ChatResponse(BaseModel):
 # 模拟 LLM 响应或调用智谱 AI
 async def generate_llm_response(context: str, question: str) -> str:
     """
-    调用 LLM 生成医学回答
-    优先使用智谱 AI GLM 模型，回退到演示响应
+    调用 LLM 生成回答
+    - 有上下文：基于医学知识库RAG回答
+    - 无上下文：LLM自由发挥（问候、常识等）
     """
-    # 检查上下文是否为空
-    if not context or context.strip() == "":
-        error_msg = "⚠️ 向量库暂无数据，请先上传医学文档到知识库。\n\n您可以：\n1. 前往知识库页面上传 PDF/TXT/JSONL 格式的医学文档\n2. 等待文档向量化完成后再提问\n3. 或咨询专业医疗人士获取建议"
-        for char in error_msg:
-            yield char
-            await asyncio.sleep(0.01)
-        return
-
-    # 打印上下文信息用于调试
+    # 打印调试信息
     print(f"📚 上下文长度: {len(context)} 字符")
     print(f"❓ 用户问题: {question}")
 
-    # 尝试使用智谱 AI
+    # 调用智谱 AI LLM
     try:
         from langchain_zhipuai import ChatZhipuAI
         api_key = os.getenv("ZHIPUAI_API_KEY", "f0011393164246189dc20e73751ae4a4.2PBDMocoJ9IHzCMI")
@@ -102,10 +96,12 @@ async def generate_llm_response(context: str, question: str) -> str:
             max_tokens=1000
         )
 
-        # 构建医学问答 prompt
-        medical_prompt = f"""你是一位专业的医学知识助手。请根据以下医学知识库内容，准确、专业地回答患者的问题。
+        # 根据是否有上下文，构建不同的 Prompt
+        if context and context.strip():
+            # 有医学知识库上下文 → RAG模式
+            prompt = f"""你是一位专业的医学知识助手。请根据以下医学知识库内容，准确、专业地回答患者的问题。
 
-【重要】你必须基于提供的医学知识库内容回答，不要编造信息。
+【重要】优先基于提供的医学知识库内容回答，如果知识库未覆盖该问题，可以补充你的医学常识。
 
 医学知识库：
 {context}
@@ -113,12 +109,22 @@ async def generate_llm_response(context: str, question: str) -> str:
 患者问题：{question}
 
 请提供准确、易于理解的医学解释，并在回答中引用知识库来源。"""
+        else:
+            # 无相关医学知识 → 自由对话模式
+            prompt = f"""你是智医链的医学知识助手。用户问了一个问题，但我在医学知识库中没有找到相关资料。
+
+请你：
+1. 如果是问候（如hello/你好），友好回应并介绍自己的能力
+2. 如果是医学问题，基于你的医学常识回答，并提示用户上传相关文档可获得更精准答案
+3. 如果是其他问题，礼貌回应并引导用户提问医学相关问题
+
+用户问题：{question}"""
 
         print(f"🤖 调用智谱AI模型: {model_name}")
 
         # 流式调用
         has_content = False
-        async for chunk in llm.astream(medical_prompt):
+        async for chunk in llm.astream(prompt):
             content = chunk.content
             if content:
                 has_content = True
@@ -131,6 +137,16 @@ async def generate_llm_response(context: str, question: str) -> str:
         print(f"⚠️ 智谱 AI 调用失败：{e}")
         import traceback
         traceback.print_exc()
+
+        # 回退方案
+        if context:
+            fallback = f"根据医学知识库检索到的内容：\n\n{context[:300]}...\n\n（AI服务暂时不可用，以上为原始检索结果）"
+        else:
+            fallback = "抱歉，AI服务暂时不可用。请稍后重试或咨询专业医疗人士。"
+
+        for char in fallback:
+            yield char
+            await asyncio.sleep(0.01)
 
         # 回退方案：使用上下文生成简单响应
         fallback_response = f"""根据检索到的医学知识库内容：
@@ -397,6 +413,52 @@ async def delete_document_endpoint(
         "note": "向量库正在后台更新，可能需要几秒钟时间"
     }
 
+
+@app.post("/api/admin/clear_vectors")
+async def clear_vector_database(
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    """清空本地 Faiss 向量数据库，并将所有文档的向量计数和状态重置（需要登录）。"""
+    try:
+        removed_paths = []
+
+        # 清空后端向量存储（删除目录并重建空目录）
+        try:
+            reset_vector_store()
+            removed_paths.append("backend/faiss_db")
+        except Exception as e:
+            print(f"清空后端向量库失败: {e}")
+
+        # 也尝试删除仓库根目录下的 faiss_db（如果存在）
+        try:
+            repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            repo_db = os.path.join(repo_root, "faiss_db")
+            if os.path.exists(repo_db):
+                import shutil
+                shutil.rmtree(repo_db)
+                removed_paths.append("repo_root/faiss_db")
+                print(f"✅ 已删除仓库级 faiss_db: {repo_db}")
+        except Exception as e:
+            print(f"清空仓库级 faiss_db 失败: {e}")
+
+        # 将文档表的向量计数和状态重置为初始值
+        all_docs = db.query(models.Document).all()
+        for d in all_docs:
+            d.vector_count = 0
+            d.status = 'pending'
+            d.error_message = None
+        db.commit()
+
+        return {
+            "message": "向量库已清空，文档状态已重置",
+            "documents_updated": len(all_docs),
+            "removed_paths": removed_paths
+        }
+    except Exception as e:
+        print(f"清空向量库失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 def process_file(file_path: str):
     """处理上传的文件并向量化"""
     try:
@@ -447,28 +509,58 @@ async def upload_document(
 ):
     """上传并处理文档（需要登录）"""
     try:
-        # 1. 保存文件
-        file_path = os.path.join(UPLOAD_DIR, file.filename)
-        print(f"📁 接收文件: {file.filename}")
+        # 1. Determine safe filename and save file
+        requested_name = file.filename
+        print(f"📁 接收文件: {requested_name}")
 
+        # If the same user already has a document with this filename, we'll overwrite/update it.
+        existing_user_doc = db.query(models.Document).filter(
+            models.Document.filename == requested_name,
+            models.Document.user_id == current_user.id
+        ).first()
+
+        # If another user has the same filename, generate a unique filename to avoid DB unique constraint
+        conflict_doc = db.query(models.Document).filter(models.Document.filename == requested_name).first()
+        safe_name = requested_name
+        if conflict_doc and (existing_user_doc is None):
+            base, dot, ext = requested_name.rpartition('.')
+            if dot:
+                safe_name = f"{base}_{uuid.uuid4().hex[:8]}.{ext}"
+            else:
+                safe_name = f"{requested_name}_{uuid.uuid4().hex[:8]}"
+
+        file_path = os.path.join(UPLOAD_DIR, safe_name)
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
         print(f"✅ 文件已保存: {file_path}")
 
-        # 2. 保存元数据到数据库
-        db_doc = models.Document(
-            user_id=current_user.id,
-            filename=file.filename,
-            original_name=file.filename,
-            file_size=os.path.getsize(file_path),
-            file_type=file.filename.split('.')[-1].lower(),
-            status='processing',
-            category='General'
-        )
-        db.add(db_doc)
-        db.commit()
-        db.refresh(db_doc)
-        print(f"✅ 文档元数据已保存到数据库 (ID: {db_doc.id})")
+        # 2. Save or update metadata in database
+        if existing_user_doc:
+            db_doc = existing_user_doc
+            db_doc.original_name = requested_name
+            db_doc.file_size = os.path.getsize(file_path)
+            db_doc.file_type = requested_name.split('.')[-1].lower()
+            db_doc.upload_time = datetime.datetime.utcnow()
+            db_doc.status = 'processing'
+            db_doc.vector_count = 0
+            db_doc.error_message = None
+            db.commit()
+            db.refresh(db_doc)
+            print(f"✅ 已更新现有文档元数据 (ID: {db_doc.id})")
+        else:
+            db_doc = models.Document(
+                user_id=current_user.id,
+                filename=safe_name,
+                original_name=requested_name,
+                file_size=os.path.getsize(file_path),
+                file_type=requested_name.split('.')[-1].lower(),
+                status='processing',
+                category='General'
+            )
+            db.add(db_doc)
+            db.commit()
+            db.refresh(db_doc)
+            print(f"✅ 文档元数据已保存到数据库 (ID: {db_doc.id})")
 
         # 3. 异步处理文档向量化
         print(f"🔄 开始向量化处理...")
